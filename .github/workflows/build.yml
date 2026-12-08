@@ -1,0 +1,37 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Build APK
+        run: |
+          set -e
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          PLAT="$ANDROID_HOME/platforms/$(ls "$ANDROID_HOME/platforms" | sort -V | tail -n 1)/android.jar"
+          mkdir -p build/classes build/dex build/fix
+          "$BT/aapt2" link -o build/base.apk -I "$PLAT" --manifest AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34 --version-code 1 --version-name 1.0
+          javac --release 11 -cp "$PLAT" -d build/classes MainActivity.java
+          "$BT/d8" --release --min-api 26 --lib "$PLAT" --output build/dex $(find build/classes -name '*.class')
+          cd build/fix
+          unzip -q -o ../base.apk resources.arsc
+          zip -q -d ../base.apk resources.arsc
+          zip -q -0 ../base.apk resources.arsc
+          cp ../dex/classes.dex .
+          zip -q ../base.apk classes.dex
+          cd ../..
+          "$BT/zipalign" -f 4 build/base.apk build/aligned.apk
+          keytool -genkeypair -keystore build/ks.jks -alias k -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=BlackGuard"
+          "$BT/apksigner" sign --ks build/ks.jks --ks-pass pass:android --key-pass pass:android --out blackguard.apk build/aligned.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackguard-apk
+          path: blackguard.apk
